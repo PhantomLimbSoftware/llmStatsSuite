@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LLM DASH — backend launcher</title>
+<style>
+  :root{
+    --bg:#0a0b10; --panel:#12141c; --panel2:#181b26; --edge:#232636;
+    --ink:#e8ecf3; --dim:#8a91a3; --honey:#f2b134; --hot:#ff7a3d;
+    --ok:#5ad469; --you:#3fa7ff; --kv:#b06aff;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;}
+  html,body{height:100%;}
+  body{
+    background:var(--bg); color:var(--ink);
+    font-family:ui-monospace,'Cascadia Mono','JetBrains Mono',Menlo,Consolas,monospace;
+    font-size:13px; display:flex; flex-direction:column;
+  }
+  header{
+    display:flex; align-items:baseline; gap:14px;
+    padding:10px 18px 8px; border-bottom:1px solid var(--edge);
+    background:linear-gradient(180deg,var(--panel2),var(--panel));
+  }
+  header h1{font-size:17px; letter-spacing:3px; color:var(--honey);
+    text-shadow:0 0 12px rgba(242,177,52,.35);}
+  header .sub{color:var(--dim); font-size:11px;}
+  #wrap{flex:1; display:flex; align-items:center; justify-content:center; padding:24px;}
+  #cards{display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:16px; width:100%; max-width:1080px;}
+  @media(min-width:1000px){ #cards{grid-template-columns:repeat(3,1fr);} }
+  .card{
+    display:block; text-decoration:none; color:var(--ink);
+    background:var(--panel); border:1px solid var(--edge); border-radius:10px;
+    padding:16px 18px; transition:border-color .15s, transform .15s;
+  }
+  .card:hover{border-color:var(--you); transform:translateY(-2px);}
+  .card h2{font-size:14px; letter-spacing:2px; margin-bottom:6px;}
+  .card .desc{color:var(--dim); font-size:11px; line-height:1.5; margin-bottom:10px;}
+  .card .url{font-size:11px; color:var(--you); word-break:break-all;}
+  .stat{display:flex; align-items:center; gap:8px; margin-top:10px; font-size:11px; color:var(--dim);}
+  .dot{width:9px; height:9px; border-radius:50%; background:var(--dim); flex:0 0 auto;}
+  .dot.up{background:var(--ok); box-shadow:0 0 8px rgba(90,212,105,.7);}
+  .dot.down{background:var(--hot); box-shadow:0 0 8px rgba(255,122,61,.5);}
+  footer{padding:8px 18px; border-top:1px solid var(--edge); color:var(--dim); font-size:10px;}
+</style>
+</head>
+<body>
+<header>
+  <h1>LLM DASH</h1>
+  <span class="sub">backend dashboards &middot; launcher &middot; 127.0.0.1:8455</span>
+</header>
+<div id="wrap"><div id="cards">
+  <a class="card" href="http://127.0.0.1:8452/" target="_blank" rel="noopener">
+    <h2>BASALTGRAPH</h2>
+    <div class="desc">Live inference topology &middot; MoE expert-routing spectrum &middot; full Basalt telemetry. Runs on its own server — untouched by this suite.</div>
+    <div class="url">http://127.0.0.1:8452/</div>
+    <div class="stat"><span class="dot" id="dotBasalt"></span><span id="txtBasalt">probing…</span></div>
+  </a>
+  <a class="card" href="/llamacpp">
+    <h2>LLAMA.CPP</h2>
+    <div class="desc">llama-server telemetry: /slots + /metrics (Prometheus) — tok/s, KV cache, slots, requests. Start the server with <b>--metrics</b>.</div>
+    <div class="url" id="urlLlama">http://127.0.0.1:8080/</div>
+    <div class="stat"><span class="dot" id="dotLlama"></span><span id="txtLlama">probing…</span></div>
+  </a>
+  <a class="card" href="/ollama">
+    <h2>OLLAMA</h2>
+    <div class="desc">ollama serve telemetry: loaded models + VRAM, GPU stats, and per-request tok/s harvested from API calls routed through this dashboard's proxy.</div>
+    <div class="url">http://127.0.0.1:11434/</div>
+    <div class="stat"><span class="dot" id="dotOllama"></span><span id="txtOllama">probing…</span></div>
+  </a>
+</div></div>
+<footer>launcher &middot; status polled every 4 s &middot; Basalt probed via /metrics &middot; llama.cpp via /health</footer>
+<script>
+window.__G = { errors: [], state: function () { return { status: window.__status }; } };
+window.addEventListener('error', function (e) { window.__G.errors.push(String(e.message)); });
+window.__status = null;
+var $ = function (s) { return document.querySelector(s); };
+function setDot(dotId, txtId, up, txt) {
+  var d = $(dotId); d.className = 'dot ' + (up ? 'up' : 'down');
+  $(txtId).textContent = txt;
+}
+function pollStatus() {
+  fetch('/status').then(function (r) { return r.json(); }).then(function (j) {
+    window.__status = j;
+    setDot('#dotBasalt', '#txtBasalt', j.basalt.up,
+      j.basalt.up ? 'up · ' + j.basalt.latency_ms + ' ms' : 'not reachable (:11436)');
+    setDot('#dotLlama', '#txtLlama', j.llamacpp.up,
+      j.llamacpp.up ? 'up · ' + j.llamacpp.url : 'not reachable · ' + j.llamacpp.url);
+    setDot('#dotOllama', '#txtOllama', j.ollama.up,
+      j.ollama.up ? 'up · v' + (j.ollama.version || '?') + ' · ' + j.ollama.latency_ms + ' ms'
+                  : 'not reachable (:11434)');
+  }).catch(function (e) {
+    setDot('#dotBasalt', '#txtBasalt', false, 'launcher server error');
+    setDot('#dotLlama', '#txtLlama', false, 'launcher server error');
+    setDot('#dotOllama', '#txtOllama', false, 'launcher server error');
+    window.__G.errors.push(String(e));
+  });
+}
+pollStatus();
+setInterval(pollStatus, 4000);
+</script>
+</body>
+</html>

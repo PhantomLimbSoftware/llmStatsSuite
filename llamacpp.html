@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LLAMA.CPP DASH — live telemetry</title>
+<style>
+  :root{
+    --bg:#0a0b10; --panel:#12141c; --panel2:#181b26; --edge:#232636;
+    --ink:#e8ecf3; --dim:#8a91a3; --honey:#f2b134; --hot:#ff7a3d;
+    --ok:#5ad469; --you:#3fa7ff; --kv:#b06aff; --ram:#4dd7d7;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;}
+  html,body{height:100%;}
+  body{
+    background:var(--bg); color:var(--ink);
+    font-family:ui-monospace,'Cascadia Mono','JetBrains Mono',Menlo,Consolas,monospace;
+    font-size:13px; overflow:hidden; display:flex; flex-direction:column;
+  }
+  header{
+    display:flex; align-items:center; gap:10px;
+    padding:8px 16px 6px; border-bottom:1px solid var(--edge);
+    background:linear-gradient(180deg,var(--panel2),var(--panel)); flex:0 0 auto;
+  }
+  header h1{font-size:16px; letter-spacing:3px; color:var(--honey);
+    text-shadow:0 0 12px rgba(242,177,52,.35); white-space:nowrap;}
+  header .spacer{flex:1;}
+  header a{color:var(--you); font-size:11px; text-decoration:none;}
+  #baseIn{
+    font:inherit; font-size:11px; background:var(--panel2); color:var(--ink);
+    border:1px solid var(--edge); border-radius:6px; padding:3px 8px; width:210px;
+  }
+  #dot{width:9px; height:9px; border-radius:50%; background:var(--dim); flex:0 0 auto;}
+  #dot.up{background:var(--ok); box-shadow:0 0 8px rgba(90,212,105,.7);}
+  #dot.down{background:var(--hot);}
+  #badge{padding:2px 10px; border-radius:10px; font-size:11px; letter-spacing:1px;
+    border:1px solid var(--edge); background:var(--panel); color:var(--dim);
+    max-width:340px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  #offline{display:none;
+    background:#5a1f16; color:#ffd9d0; text-align:center; padding:4px;
+    font-size:12px; letter-spacing:1px;}
+  #main{flex:1 1 auto; display:grid; min-height:0;
+    grid-template-columns:45fr 55fr; gap:1px; background:var(--edge);}
+  .col{display:flex; flex-direction:column; gap:1px; background:var(--edge); min-width:0; min-height:0; overflow:auto;}
+  .panel{background:var(--panel); padding:10px 14px; flex:0 0 auto;}
+  .panel h2{font-size:10px; letter-spacing:2px; color:var(--dim); margin-bottom:8px;}
+  .empty{color:var(--dim); font-size:11px; font-style:italic; padding:4px 0;}
+  #slots{display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:8px;}
+  .scard{background:var(--panel2); border:1px solid var(--edge); border-radius:8px; padding:8px 10px;}
+  .scard .top{display:flex; align-items:center; gap:8px; margin-bottom:5px;}
+  .scard .sid{font-size:12px;}
+  .st{font-size:9px; letter-spacing:1px; padding:1px 7px; border-radius:8px;
+    border:1px solid var(--edge); color:var(--dim);}
+  .st.busy{color:#0a0b10; background:var(--honey); border-color:var(--honey);}
+  .scard .dt{font-size:10px; color:var(--dim); line-height:1.6;}
+  .scard .dt b{color:var(--ink); font-weight:normal;}
+  .scard .pr{font-size:10px; color:var(--dim); margin-top:4px; white-space:nowrap;
+    overflow:hidden; text-overflow:ellipsis;}
+  .big{font-size:30px; color:var(--ok); letter-spacing:1px;}
+  .big small{font-size:11px; color:var(--dim); letter-spacing:2px;}
+  #spark{width:100%; height:56px; display:block; background:var(--panel2);
+    border:1px solid var(--edge); border-radius:6px; margin-top:6px;}
+  #chips{display:flex; flex-wrap:wrap; gap:8px; margin-top:10px;}
+  .chip{background:var(--panel2); border:1px solid var(--edge); border-radius:8px;
+    padding:6px 10px; font-size:10px; color:var(--dim); min-width:120px;}
+  .chip .v{font-size:15px; color:var(--ink); display:block; margin-top:2px;}
+  .chip .v.kv{color:var(--kv);} .chip .v.you{color:var(--you);}
+  .bar{height:6px; background:var(--panel); border-radius:3px; overflow:hidden; margin-top:5px;}
+  .bar i{display:block; height:100%; background:var(--kv); border-radius:3px;}
+  .gcard{background:var(--panel2); border:1px solid var(--edge); border-radius:8px;
+    padding:8px 10px; margin-bottom:6px;}
+  .gcard .nm{font-size:12px;}
+  .gbar{height:6px; background:var(--panel); border-radius:3px; overflow:hidden; margin:5px 0;}
+  .gbar i{display:block; height:100%; background:var(--you); border-radius:3px;}
+  .gbar i.hot{background:var(--hot);}
+  .gmeta{font-size:10px; color:var(--dim); display:flex; gap:12px; flex-wrap:wrap;}
+  #specPanel{display:none;}
+</style>
+</head>
+<body>
+<div id="offline">LLAMA-SERVER NOT REACHABLE — START IT WITH: llama-server -m &lt;model&gt;.gguf --metrics</div>
+<header>
+  <h1>LLAMA.CPP DASH</h1>
+  <span id="dot"></span>
+  <input id="baseIn" spellcheck="false" title="llama-server base URL (loopback only)">
+  <span class="spacer"></span>
+  <span id="badge">connecting…</span>
+  <a href="/">launcher</a>
+</header>
+<div id="main">
+  <div class="col">
+    <div class="panel">
+      <h2>SLOTS</h2>
+      <div id="slots"><div class="empty">…</div></div>
+    </div>
+  </div>
+  <div class="col">
+    <div class="panel">
+      <h2>GENERATION THROUGHPUT</h2>
+      <span class="big" id="genTok">— <small>TOK/S</small></span>
+      <canvas id="spark"></canvas>
+      <div id="chips"></div>
+    </div>
+    <div class="panel" id="specPanel">
+      <h2>SPECULATIVE DECODING</h2>
+      <div id="chips2"></div>
+    </div>
+    <div class="panel">
+      <h2>GPUS</h2>
+      <div id="gpus"><div class="empty">…</div></div>
+    </div>
+  </div>
+</div>
+<script>
+window.__G = { errors: [], state: function () {
+  return { up: window.__up, base: window.__base, slots: window.__slots,
+           series: window.__series, props: window.__props, gpus: window.__gpus }; } };
+window.addEventListener('error', function (e) { window.__G.errors.push(String(e.message)); });
+var $ = function (s) { return document.querySelector(s); };
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g,
+  function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function fmtBytes(b) {
+  if (b == null) return '?';
+  if (b >= 1073741824) return (b / 1073741824).toFixed(1) + ' GiB';
+  if (b >= 1048576) return (b / 1048576).toFixed(0) + ' MiB';
+  return b + ' B';
+}
+window.__up = null; window.__base = localStorage.getItem('lldash.base') || 'http://127.0.0.1:8080';
+window.__slots = []; window.__series = {}; window.__props = null; window.__gpus = [];
+window.__hist = []; window.__lastTokTotal = null;
+
+$('#baseIn').value = window.__base;
+$('#baseIn').addEventListener('change', function () {
+  var v = $('#baseIn').value.trim();
+  if (!v) return;
+  window.__base = v.indexOf('://') >= 0 ? v : 'http://' + v;
+  localStorage.setItem('lldash.base', window.__base);
+  poll();
+});
+function baseQ() { return '?base=' + encodeURIComponent(window.__base); }
+function jget(url) {
+  return fetch(url).then(function (r) {
+    if (!r.ok) throw new Error('http ' + r.status);
+    return r.json();
+  });
+}
+function setStatus(up, badgeTxt) {
+  window.__up = up;
+  $('#offline').style.display = up ? 'none' : 'block';
+  $('#dot').className = up === null ? '' : (up ? 'up' : 'down');
+  if (badgeTxt !== undefined) $('#badge').textContent = badgeTxt;
+}
+function renderSlots(slots) {
+  window.__slots = slots || [];
+  var el = $('#slots');
+  if (!slots || !slots.length) { el.innerHTML = '<div class="empty">no slot data</div>'; return; }
+  el.innerHTML = slots.map(function (s) {
+    var t = s.timing || {};
+    var busy = s.is_processing || s.state === 'processing';
+    var pt = s.n_prompt_tokens != null ? s.n_prompt_tokens : (s.prompt ? String(s.prompt).length : null);
+    var dt = '<b>' + (pt == null ? '?' : pt) + '</b> prompt tok';
+    if (t.predicted_n != null && t.predicted_ms) {
+      dt += ' · <b>' + t.predicted_n + '</b> tok / ' + (t.predicted_ms / 1000).toFixed(1) + 's' +
+        ' (' + (t.predicted_n / (t.predicted_ms / 1000)).toFixed(1) + ' tok/s)';
+    } else if (t.predicted_n != null) {
+      dt += ' · <b>' + t.predicted_n + '</b> tok predicted';
+    }
+    var pr = s.prompt ? '<div class="pr">' + esc(String(s.prompt).slice(0, 90)) + '</div>' : '';
+    return '<div class="scard"><div class="top"><span class="sid">slot ' + (s.id == null ? '?' : s.id) + '</span>' +
+      '<span class="st ' + (busy ? 'busy' : '') + '">' + (busy ? 'PROCESSING' : 'IDLE') + '</span></div>' +
+      '<div class="dt">' + dt + '</div>' + pr + '</div>';
+  }).join('');
+}
+function renderStats(series, props) {
+  window.__series = series || {}; window.__props = props || null;
+  var S = window.__series;
+  // gen tok/s: prefer the reported average; fall back to counter delta
+  var gen = S['llamacpp:predicted_tokens_seconds'];
+  var tot = S['llamacpp:tokens_predicted_total'];
+  if (gen == null || isNaN(gen)) {
+    if (tot != null) {
+      if (window.__lastTokTotal != null && tot !== window.__lastTokTotal) {
+        gen = Math.max(0, tot - window.__lastTokTotal) / 2;
+      }
+      window.__lastTokTotal = tot;
+    }
+  } else {
+    window.__lastTokTotal = tot;
+  }
+  if (gen != null && !isNaN(gen)) {
+    if (!window.__lastPush || Date.now() - window.__lastPush > 900) {
+      window.__hist.push(gen);
+      if (window.__hist.length > 60) window.__hist.shift();
+      window.__lastPush = Date.now();
+    }
+    $('#genTok').innerHTML = gen.toFixed(1) + ' <small>TOK/S</small>';
+  }
+  var prompt = S['llamacpp:prompt_tokens_seconds'];
+  var kvR = S['llamacpp:kv_cache_usage_ratio'];
+  var kvT = S['llamacpp:kv_cache_tokens'];
+  var nCtx = props ? (props.n_ctx != null ? props.n_ctx
+    : (props.default_generation_settings && props.default_generation_settings.n_ctx)) : null;
+  var proc = S['llamacpp:requests_processing'], def = S['llamacpp:requests_deferred'];
+  var hw = S['llamacpp:n_tokens_max'];
+  var kvPct = kvR != null && !isNaN(kvR) ? kvR * 100 : null;
+  var chips = [];
+  chips.push('<div class="chip">PROMPT TOK/S<span class="v you">' +
+    (prompt != null && !isNaN(prompt) ? prompt.toFixed(1) : '—') + '</span></div>');
+  chips.push('<div class="chip">KV CACHE<span class="v kv">' +
+    (kvPct != null ? kvPct.toFixed(1) + '%' : '—') + '</span>' +
+    (kvPct != null ? '<div class="bar"><i style="width:' + Math.min(100, kvPct) + '%"></i></div>' : '') +
+    '<span style="font-size:9px">' + (kvT != null ? kvT + (nCtx ? ' / ' + nCtx + ' tok' : ' tok') : '') + '</span></div>');
+  chips.push('<div class="chip">REQUESTS<span class="v">' +
+    (proc != null ? proc : '?') + ' proc · ' + (def != null ? def : '?') + ' deferred</span></div>');
+  if (hw != null) chips.push('<div class="chip">CONTEXT HIGH-WATER<span class="v">' + hw + ' tok</span></div>');
+  $('#chips').innerHTML = chips.join('');
+  // speculative decoding: any metric whose name mentions spec
+  var specKeys = Object.keys(S).filter(function (k) { return k.indexOf('spec') >= 0; });
+  $('#specPanel').style.display = specKeys.length ? 'block' : 'none';
+  if (specKeys.length) {
+    $('#chips2').innerHTML = specKeys.map(function (k) {
+      var v = S[k];
+      return '<div class="chip">' + esc(k.replace('llamacpp:', '')) +
+        '<span class="v">' + (typeof v === 'number' ? (Math.abs(v) <= 1 ? (v * 100).toFixed(1) + '%' : v.toFixed(2)) : esc(v)) + '</span></div>';
+    }).join('');
+  }
+  drawSpark();
+}
+function drawSpark() {
+  var cv = $('#spark'), dpr = window.devicePixelRatio || 1;
+  var w = cv.clientWidth || 300, h = 56;
+  cv.width = w * dpr; cv.height = h * dpr;
+  var c = cv.getContext('2d'); c.scale(dpr, dpr);
+  c.clearRect(0, 0, w, h);
+  var data = window.__hist;
+  if (!data.length) {
+    c.fillStyle = '#8a91a3'; c.font = '10px monospace';
+    c.fillText('awaiting throughput samples…', 8, h / 2 + 3);
+    return;
+  }
+  var max = Math.max.apply(null, data.concat([0.1]));
+  var bw = Math.min(20, Math.max(2, (w - 12) / data.length - 2));
+  data.forEach(function (v, i) {
+    var bh = Math.max(1, (v / max) * (h - 22));
+    c.fillStyle = '#5ad469';
+    c.fillRect(6 + i * (bw + 2), h - 4 - bh, bw, bh);
+  });
+  c.fillStyle = '#8a91a3'; c.font = '9px monospace';
+  c.fillText('peak ' + max.toFixed(1) + ' tok/s · ' + data.length + ' samples', 6, 11);
+}
+function renderGpus(g) {
+  window.__gpus = (g && g.gpus) || [];
+  var el = $('#gpus');
+  if (!window.__gpus.length) {
+    el.innerHTML = '<div class="empty">' + esc((g && g.error) || 'no gpu data') + '</div>';
+    return;
+  }
+  el.innerHTML = window.__gpus.map(function (p) {
+    var util = p.util_pct || 0;
+    return '<div class="gcard"><div class="nm">GPU ' + p.index + ' · ' + esc(p.name) + '</div>' +
+      '<div class="gbar"><i class="' + (util > 85 ? 'hot' : '') + '" style="width:' + util + '%"></i></div>' +
+      '<div class="gmeta"><span>util ' + util.toFixed(0) + '%</span><span>' + p.temp_c.toFixed(0) + '°C</span>' +
+      '<span>' + p.power_w.toFixed(0) + ' W</span><span>' + fmtBytes(p.mem_used_mib * 1048576) + ' / ' +
+      fmtBytes(p.mem_total_mib * 1048576) + '</span><span>' + p.clock_mhz.toFixed(0) + ' MHz</span></div></div>';
+  }).join('');
+}
+function poll() {
+  var b = baseQ();
+  var st = { done: 0, ok: false, badgeOk: false };
+  window.__poll = st;
+  function finish() {
+    st.done++;
+    if (st.done < 3) return;
+    var badge;
+    if (!st.ok) badge = 'OFFLINE · ' + window.__base;
+    else if (!st.badgeOk) badge = 'up · ' + window.__base;
+    setStatus(st.ok, badge);
+  }
+  jget('/gpu').then(renderGpus).catch(function (e) { window.__G.errors.push(String(e)); });
+  jget('/llamacpp-proxy/props' + b).then(function (j) {
+    st.ok = true;
+    var mp = j.model_path || (j.default_generation_settings && j.default_generation_settings.model) || '';
+    var nCtx = j.n_ctx != null ? j.n_ctx
+      : (j.default_generation_settings && j.default_generation_settings.n_ctx);
+    st.badgeOk = true;
+    $('#badge').textContent = [mp ? mp.split('/').pop() : 'llama-server', nCtx ? nCtx + ' ctx' : '']
+      .filter(Boolean).join(' · ');
+    renderStats(window.__series, j);
+    finish();
+  }).catch(function () {
+    finish();
+  });
+  jget('/llamacpp-proxy/slots' + b)
+    .then(function (s) { renderSlots(s); finish(); })
+    .catch(function () { renderSlots([]); finish(); });
+  jget('/llamacpp-proxy/metrics' + b).then(function (j) {
+    st.ok = true;
+    renderStats(j.series || {}, window.__props);
+    finish();
+  }).catch(function () { finish(); });
+}
+poll();
+setInterval(poll, 2000);
+window.addEventListener('resize', drawSpark);
+</script>
+</body>
+</html>

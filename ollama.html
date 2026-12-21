@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OLLAMA DASH — live telemetry</title>
+<style>
+  :root{
+    --bg:#0a0b10; --panel:#12141c; --panel2:#181b26; --edge:#232636;
+    --ink:#e8ecf3; --dim:#8a91a3; --honey:#f2b134; --hot:#ff7a3d;
+    --ok:#5ad469; --you:#3fa7ff; --kv:#b06aff; --ram:#4dd7d7;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;}
+  html,body{height:100%;}
+  body{
+    background:var(--bg); color:var(--ink);
+    font-family:ui-monospace,'Cascadia Mono','JetBrains Mono',Menlo,Consolas,monospace;
+    font-size:13px; overflow:hidden; display:flex; flex-direction:column;
+  }
+  header{
+    display:flex; align-items:baseline; gap:14px;
+    padding:8px 16px 6px; border-bottom:1px solid var(--edge);
+    background:linear-gradient(180deg,var(--panel2),var(--panel)); flex:0 0 auto;
+  }
+  header h1{font-size:16px; letter-spacing:3px; color:var(--honey);
+    text-shadow:0 0 12px rgba(242,177,52,.35);}
+  header .sub{color:var(--dim); font-size:11px;}
+  header .spacer{flex:1;}
+  header a{color:var(--you); font-size:11px; text-decoration:none;}
+  #badge{padding:2px 10px; border-radius:10px; font-size:11px; letter-spacing:1px;
+    border:1px solid var(--edge); background:var(--panel); color:var(--dim);
+    max-width:320px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  #badge.loaded{color:#0a0b10;background:var(--ok);border-color:var(--ok);}
+  #offline{display:none;
+    background:#5a1f16; color:#ffd9d0; text-align:center; padding:4px;
+    font-size:12px; letter-spacing:1px;}
+  #main{flex:1 1 auto; display:grid; min-height:0;
+    grid-template-columns:42fr 58fr; gap:1px; background:var(--edge);}
+  .col{display:flex; flex-direction:column; gap:1px; background:var(--edge); min-width:0; min-height:0; overflow:auto;}
+  .panel{background:var(--panel); padding:10px 14px; flex:0 0 auto;}
+  .panel h2{font-size:10px; letter-spacing:2px; color:var(--dim); margin-bottom:8px;}
+  .mcard{background:var(--panel2); border:1px solid var(--edge); border-radius:8px;
+    padding:8px 10px; margin-bottom:6px;}
+  .mcard .nm{font-size:13px; color:var(--ink); word-break:break-all;}
+  .mcard .dt{font-size:10px; color:var(--dim); margin-top:3px; line-height:1.5;}
+  .mcard .dt b{color:var(--ram); font-weight:normal;}
+  .empty{color:var(--dim); font-size:11px; font-style:italic; padding:4px 0;}
+  #instList{font-size:11px; color:var(--dim); line-height:1.7;}
+  #instList .irow{white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  #instList b{color:var(--ink); font-weight:normal;}
+  #spark{width:100%; height:64px; display:block; background:var(--panel2);
+    border:1px solid var(--edge); border-radius:6px;}
+  table{width:100%; border-collapse:collapse; font-size:11px; margin-top:8px;}
+  th{color:var(--dim); font-weight:normal; text-align:left; letter-spacing:1px;
+    font-size:9px; padding:3px 6px; border-bottom:1px solid var(--edge);}
+  td{padding:3px 6px; border-bottom:1px solid var(--edge); color:var(--ink); white-space:nowrap;}
+  td.g{color:var(--ok);} td.p{color:var(--you);} td.d{color:var(--dim);}
+  #totline{font-size:11px; color:var(--dim); margin-top:8px; line-height:1.6;}
+  #totline b{color:var(--honey); font-weight:normal;}
+  .note{font-size:10px; color:var(--dim); margin-top:8px; line-height:1.5; font-style:italic;}
+  .gcard{background:var(--panel2); border:1px solid var(--edge); border-radius:8px;
+    padding:8px 10px; margin-bottom:6px;}
+  .gcard .nm{font-size:12px;}
+  .bar{height:6px; background:var(--panel); border-radius:3px; overflow:hidden; margin:5px 0;}
+  .bar i{display:block; height:100%; background:var(--you); border-radius:3px;}
+  .bar i.hot{background:var(--hot);}
+  .gmeta{font-size:10px; color:var(--dim); display:flex; gap:12px; flex-wrap:wrap;}
+</style>
+</head>
+<body>
+<div id="offline">OLLAMA NOT REACHABLE AT HTTP://127.0.0.1:11434 — START IT WITH: OLLAMA SERVE</div>
+<header>
+  <h1>OLLAMA DASH</h1>
+  <span class="sub" id="sub">live telemetry</span>
+  <span class="spacer"></span>
+  <span id="badge">connecting…</span>
+  <a href="/">launcher</a>
+</header>
+<div id="main">
+  <div class="col">
+    <div class="panel">
+      <h2>LOADED MODELS</h2>
+      <div id="loaded"><div class="empty">none loaded</div></div>
+    </div>
+    <div class="panel">
+      <h2>INSTALLED</h2>
+      <div id="instList" class="empty">…</div>
+    </div>
+  </div>
+  <div class="col">
+    <div class="panel">
+      <h2>LIVE REQUESTS — GEN TOK/S (PROXIED)</h2>
+      <canvas id="spark"></canvas>
+      <div id="reqwrap"></div>
+      <div id="totline">no requests harvested yet</div>
+      <div class="note">Telemetry counts requests routed through this dashboard's proxy
+        (POST /ollama-proxy/chat or /ollama-proxy/generate on :8455).
+        Apps talking directly to :11434 are not observed.</div>
+    </div>
+    <div class="panel">
+      <h2>GPUS</h2>
+      <div id="gpus"><div class="empty">…</div></div>
+    </div>
+  </div>
+</div>
+<script>
+window.__G = { errors: [], state: function () {
+  return { up: window.__up, loaded: window.__psModels, installed: window.__tagsModels,
+           recent: window.__recent, totals: window.__totals, gpus: window.__gpus }; } };
+window.addEventListener('error', function (e) { window.__G.errors.push(String(e.message)); });
+var $ = function (s) { return document.querySelector(s); };
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g,
+  function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function fmtBytes(b) {
+  if (b == null) return '?';
+  if (b >= 1073741824) return (b / 1073741824).toFixed(1) + ' GiB';
+  if (b >= 1048576) return (b / 1048576).toFixed(0) + ' MiB';
+  return b + ' B';
+}
+function fmtTok(v) { return v == null ? '—' : Number(v).toFixed(1); }
+window.__up = null; window.__psModels = []; window.__tagsModels = [];
+window.__recent = []; window.__totals = null; window.__gpus = [];
+
+function renderLoaded(models) {
+  window.__psModels = models || [];
+  var el = $('#loaded');
+  if (!models || !models.length) { el.innerHTML = '<div class="empty">none loaded — send a request through the proxy to load one</div>'; return; }
+  el.innerHTML = models.map(function (m) {
+    var d = m.details || {};
+    var exp = '';
+    if (m.expires_at) {
+      var t = new Date(m.expires_at).getTime();
+      var s = isNaN(t) ? -1 : Math.round((t - Date.now()) / 1000);
+      if (s > 86400) exp = ' · keeps alive: indefinite';
+      else if (s >= 0) exp = ' · keeps alive ~' + Math.floor(s / 60) + 'm' + (s % 60) + 's';
+    }
+    return '<div class="mcard"><div class="nm">' + esc(m.name) + '</div>' +
+      '<div class="dt">' + esc([d.family, d.parameter_size, d.quantization_level].filter(Boolean).join(' · ')) +
+      ' · <b>' + fmtBytes(m.size_vram) + ' VRAM</b>' + esc(exp) + '</div></div>';
+  }).join('');
+}
+function renderInstalled(tags) {
+  window.__tagsModels = tags || [];
+  var el = $('#instList');
+  if (!tags || !tags.length) { el.innerHTML = '<div class="empty">none</div>'; return; }
+  el.className = '';
+  el.innerHTML = '<div class="irow"><b>' + tags.length + '</b> model' + (tags.length === 1 ? '' : 's') + '</div>' +
+    tags.map(function (m) {
+      var d = m.details || {};
+      return '<div class="irow"><b>' + esc(m.name) + '</b> ' + fmtBytes(m.size) +
+        (d.quantization_level ? ' · ' + esc(d.quantization_level) : '') + '</div>';
+    }).join('');
+}
+function renderReqs(stats) {
+  window.__recent = (stats && stats.recent) || [];
+  window.__totals = (stats && stats.totals) || null;
+  var wrap = $('#reqwrap'), rows = window.__recent.slice(-12).reverse();
+  wrap.innerHTML = rows.length
+    ? '<table><tr><th>TIME</th><th>MODEL</th><th>GEN</th><th>PROMPT</th><th>TOKENS</th><th>TOTAL</th></tr>' +
+      rows.map(function (r) {
+        var t = new Date(r.ts * 1000);
+        var hh = String(t.getHours()).padStart(2, '0') + ':' +
+                 String(t.getMinutes()).padStart(2, '0') + ':' +
+                 String(t.getSeconds()).padStart(2, '0');
+        return '<tr><td class="d">' + hh + '</td><td>' + esc(r.model) + '</td>' +
+          '<td class="g">' + fmtTok(r.gen_tok_s) + '</td><td class="p">' + fmtTok(r.prompt_tok_s) + '</td>' +
+          '<td>' + (r.eval_count || 0) + '</td><td class="d">' + ((r.total_ms || 0) / 1000).toFixed(1) + 's</td></tr>';
+      }).join('') + '</table>'
+    : '<div class="empty" style="margin-top:8px">no requests harvested yet</div>';
+  var tl = $('#totline'), t = window.__totals;
+  tl.innerHTML = t && t.requests
+    ? 'proxied requests <b>' + t.requests + '</b> · avg gen <b>' + fmtTok(t.avg_gen_tok_s) +
+      ' tok/s</b> · avg prompt <b>' + fmtTok(t.avg_prompt_tok_s) + ' tok/s</b> · ' +
+      (t.eval_tokens || 0) + ' gen tokens total'
+    : 'no requests harvested yet';
+  drawSpark();
+}
+function drawSpark() {
+  var cv = $('#spark'), dpr = window.devicePixelRatio || 1;
+  var w = cv.clientWidth || 300, h = 64;
+  cv.width = w * dpr; cv.height = h * dpr;
+  var c = cv.getContext('2d'); c.scale(dpr, dpr);
+  c.clearRect(0, 0, w, h);
+  var data = window.__recent.slice(-40).map(function (r) { return r.gen_tok_s || 0; });
+  if (!data.length) {
+    c.fillStyle = '#8a91a3'; c.font = '10px monospace';
+    c.fillText('awaiting proxied requests…', 8, h / 2 + 3);
+    return;
+  }
+  var max = Math.max.apply(null, data.concat([1]));
+  var bw = Math.min(20, Math.max(2, (w - 12) / data.length - 2));
+  data.forEach(function (v, i) {
+    var bh = Math.max(1, (v / max) * (h - 22));
+    c.fillStyle = v > 0 ? '#5ad469' : '#232636';
+    c.fillRect(6 + i * (bw + 2), h - 4 - bh, bw, bh);
+  });
+  c.fillStyle = '#8a91a3'; c.font = '9px monospace';
+  c.fillText('peak ' + max.toFixed(1) + ' tok/s', 6, 11);
+}
+function renderGpus(g) {
+  window.__gpus = (g && g.gpus) || [];
+  var el = $('#gpus');
+  if (!window.__gpus.length) {
+    el.innerHTML = '<div class="empty">' + esc((g && g.error) || 'no gpu data') + '</div>';
+    return;
+  }
+  el.innerHTML = window.__gpus.map(function (p) {
+    var util = p.util_pct || 0;
+    return '<div class="gcard"><div class="nm">GPU ' + p.index + ' · ' + esc(p.name) + '</div>' +
+      '<div class="bar"><i class="' + (util > 85 ? 'hot' : '') + '" style="width:' + util + '%"></i></div>' +
+      '<div class="gmeta"><span>util ' + util.toFixed(0) + '%</span><span>' + p.temp_c.toFixed(0) + '°C</span>' +
+      '<span>' + p.power_w.toFixed(0) + ' W</span><span>' + fmtBytes(p.mem_used_mib * 1048576) + ' / ' +
+      fmtBytes(p.mem_total_mib * 1048576) + '</span><span>' + p.clock_mhz.toFixed(0) + ' MHz</span></div></div>';
+  }).join('');
+}
+function setStatus(up) {
+  window.__up = up;
+  $('#offline').style.display = up ? 'none' : 'block';
+  var b = $('#badge');
+  if (up === null) { b.textContent = 'connecting…'; b.className = ''; }
+  else if (!up) { b.textContent = 'OFFLINE'; b.className = ''; }
+  else {
+    var n = window.__psModels.length;
+    b.textContent = n ? 'LOADED ' + n : 'IDLE';
+    b.className = n ? 'loaded' : '';
+  }
+}
+var tagTimer = 0;
+function poll() {
+  fetch('/ollama-proxy/ps').then(function (r) { return r.json(); }).then(function (j) {
+    renderLoaded(j.models || []);
+  }).catch(function (e) { window.__G.errors.push(String(e)); renderLoaded([]); setStatus(false); });
+  fetch('/gpu').then(function (r) { return r.json(); }).then(renderGpus)
+    .catch(function (e) { window.__G.errors.push(String(e)); });
+  fetch('/ollama-proxy/stats').then(function (r) { return r.json(); }).then(renderReqs)
+    .catch(function (e) { window.__G.errors.push(String(e)); });
+  fetch('/status').then(function (r) { return r.json(); }).then(function (j) {
+    setStatus(j.ollama.up);
+    $('#sub').textContent = j.ollama.up
+      ? 'v' + (j.ollama.version || '?') + ' · 127.0.0.1:11434 · ' + j.ollama.latency_ms + ' ms'
+      : '127.0.0.1:11434 unreachable';
+  }).catch(function (e) { window.__G.errors.push(String(e)); setStatus(false); });
+  if (!tagTimer) {
+    tagTimer = setInterval(function () {
+      fetch('/ollama-proxy/tags').then(function (r) { return r.json(); })
+        .then(function (j) { renderInstalled(j.models || []); })
+        .catch(function (e) { window.__G.errors.push(String(e)); });
+    }, 15000);
+    fetch('/ollama-proxy/tags').then(function (r) { return r.json(); })
+      .then(function (j) { renderInstalled(j.models || []); })
+      .catch(function (e) { window.__G.errors.push(String(e)); });
+  }
+}
+poll();
+setInterval(poll, 2000);
+window.addEventListener('resize', drawSpark);
+</script>
+</body>
+</html>
